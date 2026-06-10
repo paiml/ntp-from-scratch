@@ -1,0 +1,109 @@
+metadata:
+  version: 1.0.0
+  description: "NTP from Scratch — ntpwire kernel: encode/decode the 48-byte NTP packet, convert NTP <-> Unix timestamps (1900 epoch, 32.32 fixed point), and compute clock offset and round-trip delay from the four timestamps. Contract-first: written before the implementation."
+  references:
+  - "RFC 5905, Network Time Protocol Version 4, IETF, 2010: https://www.rfc-editor.org/rfc/rfc5905"
+  - "RFC 4330, Simple Network Time Protocol (SNTP) Version 4, IETF, 2006: https://www.rfc-editor.org/rfc/rfc4330"
+equations:
+  packet_codec:
+    formula: "NtpPacket::to_bytes(&self) -> [u8; 48]; NtpPacket::parse(&[u8]) -> Result<NtpPacket, NtpError>"
+    domain: "The fixed 48-byte NTP header (LI/VN/Mode, stratum/poll/precision, root delay/dispersion, ref id, four timestamps)"
+    invariants:
+    - "to_bytes always produces exactly PACKET_LEN (48) bytes"
+    - "byte 0 packs leap (bits 7-6), version (5-3), and mode (2-0)"
+    - "NtpPacket::parse(&p.to_bytes()) == p (round-trip)"
+    preconditions:
+    - "buf is any byte slice"
+    postconditions:
+    - "the four 64-bit timestamps and 32-bit fields are read big-endian at their fixed offsets"
+  timestamp_codec:
+    formula: "ntp_to_unix(ts: u64) -> f64; unix_to_ntp(secs: f64) -> u64"
+    domain: "Conversion between the 64-bit NTP timestamp (32.32 fixed point, 1900 epoch) and Unix seconds"
+    invariants:
+    - "the 1900->1970 epoch difference is exactly NTP_UNIX_EPOCH_OFFSET = 2208988800 seconds"
+    - "ntp_to_unix(unix_to_ntp(t)) recovers t to sub-millisecond precision"
+    - "times before the 1900 NTP epoch saturate to 0"
+    preconditions:
+    - "ts is any u64; secs is any finite f64"
+    postconditions:
+    - "the NTP epoch timestamp maps to Unix time 0"
+  clock_math:
+    formula: "clock_offset(t1,t2,t3,t4) -> f64; round_trip_delay(t1,t2,t3,t4) -> f64"
+    domain: "The four-timestamp NTP clock-synchronization computation (seconds)"
+    invariants:
+    - "clock_offset = ((t2 - t1) + (t3 - t4)) / 2"
+    - "round_trip_delay = (t4 - t1) - (t3 - t2)"
+    - "for symmetric one-way delays, clock_offset equals the true server-vs-client offset"
+    - "round_trip_delay is non-negative when the round trip took at least the server turnaround"
+    preconditions:
+    - "t1 (client send), t2 (server receive), t3 (server transmit), t4 (client receive) are finite seconds"
+    postconditions:
+    - "symmetric path delay cancels out of the offset"
+  build_client_request:
+    formula: "build_client_request() -> NtpPacket"
+    domain: "Construct a standard SNTP client request"
+    invariants:
+    - "parse(to_bytes(build_client_request())) has version 4 and mode CLIENT (3)"
+    - "all timestamps are zero (the server fills them in)"
+    preconditions: []
+    postconditions:
+    - "the request is a well-formed 48-byte NTP packet"
+  parse_totality:
+    formula: "NtpPacket::parse over arbitrary input"
+    domain: "Decoding untrusted bytes"
+    invariants:
+    - "Total over arbitrary input — never panics"
+    - "fewer than 48 bytes returns Err(WrongLength); 48 or more always parses"
+    preconditions:
+    - "buf is any byte slice"
+    postconditions:
+    - "no out-of-bounds access on any input"
+proof_obligations:
+- type: invariant
+  property: packet round-trips with correct LI/VN/Mode bit packing
+- type: invariant
+  property: timestamp conversion round-trips with the correct 1900 epoch offset
+- type: invariant
+  property: clock offset/delay match the NTP formulas and recover a known offset
+- type: invariant
+  property: parse is total over arbitrary bytes
+falsification_tests:
+- id: FALSIFY-NTP-001
+  rule: packet round-trip
+  prediction: NtpPacket::parse(to_bytes(p)) equals p, with byte 0 packing leap/version/mode
+  if_fails: The 48-byte field layout or bit packing is wrong
+- id: FALSIFY-NTP-002
+  rule: timestamp conversion
+  prediction: the epoch offset is 2208988800, the NTP epoch maps to Unix 0, and conversion round-trips to sub-millisecond precision
+  if_fails: Computed times are off by the epoch or mis-scale the fraction
+- id: FALSIFY-NTP-003
+  rule: clock math
+  prediction: clock_offset recovers a constructed true offset and round_trip_delay equals twice the one-way delay (>= 0)
+  if_fails: The synchronization computation is wrong
+- id: FALSIFY-NTP-004
+  rule: client request + response
+  prediction: build_client_request is version 4 / mode 3, and a parsed server reply yields a finite offset/delay
+  if_fails: The client cannot form a request or read a real reply
+kani_harnesses:
+- id: KANI-NTP-001
+  obligation: packet codec round-trip
+  bound: 16
+  strategy: bounded_int
+  solver: cadical
+- id: KANI-NTP-002
+  obligation: parse totality on arbitrary bytes
+  bound: 48
+  strategy: bounded_int
+  solver: cadical
+- id: KANI-NTP-003
+  obligation: clock-offset/delay algebraic identities
+  bound: 8
+  strategy: bounded_int
+  solver: cadical
+qa_gate:
+  id: F-NTP-001
+  name: ntpwire-v1 Contract
+  description: Quality gate for the NTP from Scratch build-track ntpwire kernel
+  checks:
+  - validation
+  - falsification

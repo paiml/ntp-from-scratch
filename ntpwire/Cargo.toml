@@ -1,0 +1,11 @@
+[package]
+name = "ntpwire"
+version = "0.1.0"
+edition = "2021"
+description = "Encode and decode NTP packets, convert NTP <-> Unix timestamps, and compute clock offset / round-trip delay — the capstone artifact for the 'NTP from Scratch' course. Contract-governed by ../contracts/ntpwire-v1.yaml."
+publish = false
+
+[lints.clippy]
+all = "deny"
+
+[dependencies]

@@ -1,0 +1,36 @@
+version: 1.0.0
+target_crate: ntpwire
+# Maps each contract equation to the Rust function that satisfies it.
+# status: implemented — the ntpwire crate (../ntpwire/) implements each function
+# and turns the contract's falsification tests into cargo tests.
+bindings:
+- contract: ntpwire-v1.yaml
+  equation: packet_codec
+  module_path: ntpwire
+  function: "NtpPacket::{to_bytes,parse}"
+  signature: "fn to_bytes(&self) -> [u8; 48]; fn parse(buf: &[u8]) -> Result<NtpPacket, NtpError>"
+  status: implemented
+- contract: ntpwire-v1.yaml
+  equation: timestamp_codec
+  module_path: ntpwire
+  function: "ntp_to_unix / unix_to_ntp"
+  signature: "fn ntp_to_unix(ts: u64) -> f64; fn unix_to_ntp(unix_secs: f64) -> u64"
+  status: implemented
+- contract: ntpwire-v1.yaml
+  equation: clock_math
+  module_path: ntpwire
+  function: "clock_offset / round_trip_delay"
+  signature: "fn clock_offset(t1: f64, t2: f64, t3: f64, t4: f64) -> f64; fn round_trip_delay(...) -> f64"
+  status: implemented
+- contract: ntpwire-v1.yaml
+  equation: build_client_request
+  module_path: ntpwire
+  function: build_client_request
+  signature: "fn build_client_request() -> NtpPacket"
+  status: implemented
+- contract: ntpwire-v1.yaml
+  equation: parse_totality
+  module_path: ntpwire
+  function: "NtpPacket::parse"
+  signature: "fn parse(buf: &[u8]) -> Result<NtpPacket, NtpError>"
+  status: implemented
